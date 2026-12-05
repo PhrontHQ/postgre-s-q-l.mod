@@ -1454,7 +1454,11 @@ PostgreSQLService.addClassProperties({
                 If the readOperation specifies only one readExpression, we'll respect that. Otherwise, we'd return a json construct, so we need to make sure we include the primary keys.
             */
 
-            if (useDefaultExpressions || (readExpressions && readExpressions.length > 1)) {
+            /*
+                A read operation combining several objects' (hints.snapshots, see RawDataService's
+                RawDataServiceCombinedCriteria) needs the primary keys too, so its rows can be told apart.
+            */
+            if (useDefaultExpressions || (readExpressions && readExpressions.length > 1) || readOperation.hints?.snapshots) {
 
                 //Adds the primaryKeys to the columns fetched
                 if(rawDataPrimaryKeys) {
@@ -2256,13 +2260,14 @@ PostgreSQLService.addClassProperties({
                                 - There's another problem, apparently only for the cases where the destination of a relationship is the same as the source, or if more than one readExpression is used at a time, the results of both readOperations get combined on the client side, with one or more readUpdate followed by a readCompleted.
                             */
                             criteriaSyntax = criteria.syntax;
-                            if(criteriaSyntax.type === "equals") {
 
-                                //This rule's destination: its foreign descriptor mapping's type, otherwise the readExpression's
-                                iValueDescriptorReference = iRawDataMappingRuleConverterForeignDescriptorMapping
-                                    ? iRawDataMappingRuleConverterForeignDescriptorMapping.type
-                                    : iExpressionValueDescriptorReference;
-                                iValueDescriptorReferenceMapping = iValueDescriptorReference && this.mappingForType(iValueDescriptorReference);
+                            //This rule's destination: its foreign descriptor mapping's type, otherwise the readExpression's
+                            iValueDescriptorReference = iRawDataMappingRuleConverterForeignDescriptorMapping
+                                ? iRawDataMappingRuleConverterForeignDescriptorMapping.type
+                                : iExpressionValueDescriptorReference;
+                            iValueDescriptorReferenceMapping = iValueDescriptorReference && this.mappingForType(iValueDescriptorReference);
+
+                            if(criteriaSyntax.type === "equals") {
 
                                 //Special case easier to handle, when we fulfill readExpression for 1 object only:
                                 if(isReadOperationForSingleObject) {
@@ -2484,27 +2489,42 @@ PostgreSQLService.addClassProperties({
 
                                 }
 
-
+                            } else if(readOperation.hints?.snapshots) {
                                 /*
-                                    One derived read operation per destination, with this rule's criteria. A rule without a
-                                    criteria creates none, rather than a read operation fetching the whole destination table.
-                                    Rules leading to the same destination are combined with an or.
+                                    A read operation combining the same relationship readExpression for several objects
+                                    (RawDataService's RawDataServiceCombinedCriteria): criteria is an "or" of each object's
+                                    primary key criteria, so it's not for a single object and nothing hijacks the main query.
+
+                                    Each object's raw foreign key values are in hints.snapshots, keyed by primary key:
+                                    the destination objects for all of them are fetched with one derived read operation.
+
+                                    With readExpressions nested by primary key (hints.readExpressionsByPrimaryKey),
+                                    each pass is for one object, so only its snapshot is used.
                                 */
-                                if(iReadOperationCriteria) {
-                                    let iDerivedReadOperation = iDerivedReadOperationsByTarget.get(iValueDescriptorReference);
+                                let iSnapshots = (iPrimaryKey !== undefined)
+                                    ? {[iPrimaryKey]: readOperation.hints.snapshots[iPrimaryKey]}
+                                    : readOperation.hints.snapshots;
 
-                                    if(!iDerivedReadOperation) {
-                                        iDerivedReadOperation = this._derivedReadOperationForReadOperation(readOperation, iValueDescriptorReference, iReadOperationCriteria);
-                                        iDerivedReadOperationsByTarget.set(iValueDescriptorReference, iDerivedReadOperation);
-                                        (readOperations || (readOperations = [])).push(iDerivedReadOperation);
-                                    } else if(iDerivedReadOperation.criteria.expression !== iReadOperationCriteria.expression || iDerivedReadOperation.criteria.parameters !== iReadOperationCriteria.parameters) {
-                                        iDerivedReadOperation.criteria = Criteria.or([iDerivedReadOperation.criteria, iReadOperationCriteria]);
-                                    }
-                                }
-
-
+                                iReadOperationCriteria = this._criteriaForSnapshotsRawDataMappingRule(iSnapshots, iRawDataMappingRule, iObjectRule, iMapping, readOperation, iTargetPath);
                             } else {
                                 //console.log("No implementation yet for external read expressions with a non equal criteria");
+                            }
+
+                            /*
+                                One derived read operation per destination, with this rule's criteria. A rule without a
+                                criteria creates none, rather than a read operation fetching the whole destination table.
+                                Rules leading to the same destination are combined with an or.
+                            */
+                            if(iReadOperationCriteria) {
+                                let iDerivedReadOperation = iDerivedReadOperationsByTarget.get(iValueDescriptorReference);
+
+                                if(!iDerivedReadOperation) {
+                                    iDerivedReadOperation = this._derivedReadOperationForReadOperation(readOperation, iValueDescriptorReference, iReadOperationCriteria);
+                                    iDerivedReadOperationsByTarget.set(iValueDescriptorReference, iDerivedReadOperation);
+                                    (readOperations || (readOperations = [])).push(iDerivedReadOperation);
+                                } else if(iDerivedReadOperation.criteria.expression !== iReadOperationCriteria.expression || iDerivedReadOperation.criteria.parameters !== iReadOperationCriteria.parameters) {
+                                    iDerivedReadOperation.criteria = Criteria.or([iDerivedReadOperation.criteria, iReadOperationCriteria]);
+                                }
                             }
                         //    iReadOperationCriteria = iObjectRuleConverter.convertCriteriaForValue(criteria.parameters.id);
 
@@ -2611,6 +2631,60 @@ PostgreSQLService.addClassProperties({
                 snapshot = hints.snapshots[primaryKey];
             }
             return snapshot || hints?.snapshot;
+        }
+    },
+
+    /**
+     * For a read operation combining the same relationship readExpression for several objects,
+     * the criteria qualifying the destination objects of all of them: the "or" of the rule's
+     * converter criteria for each object's raw foreign key value found in snapshots.
+     *
+     * Snapshots without a value for the rule's raw property (undefined, null, or an empty array)
+     * are skipped, and the same value is only used once.
+     *
+     * @param {Object} snapshots - each object's raw data snapshot, keyed by primary key (hints.snapshots)
+     * @param {MappingRule} rawDataMappingRule - the readExpression's raw data mapping rule
+     * @param {MappingRule} objectRule - the readExpression's object mapping rule
+     * @param {ExpressionDataMapping} mapping - the source objects' mapping
+     * @param {DataOperation} readOperation
+     * @param {string} rawPropertyName - the raw property holding the foreign key value, rawDataMappingRule's targetPath
+     * @returns {Criteria|null} null if no snapshot has a value, or the rule's converter can't build a criteria
+     */
+    _criteriaForSnapshotsRawDataMappingRule: {
+        value: function (snapshots, rawDataMappingRule, objectRule, mapping, readOperation, rawPropertyName) {
+            const reverter = rawDataMappingRule && rawDataMappingRule.reverter;
+
+            if(!snapshots || !objectRule || !reverter || typeof reverter.convertCriteriaForValue !== "function") {
+                return null;
+            }
+
+            let criteriaParts = [],
+                usedValueKeys = new Set(),
+                operationScope = mapping._scope.nest(readOperation);
+
+            for(let iPrimaryKey in snapshots) {
+                let iSnapshot = snapshots[iPrimaryKey],
+                    iRawValue = iSnapshot && iSnapshot[rawPropertyName];
+
+                if(iRawValue === undefined || iRawValue === null || (Array.isArray(iRawValue) && iRawValue.length === 0)) {
+                    continue;
+                }
+
+                let iValue = objectRule.expression(operationScope.nest(iSnapshot)),
+                    iValueKey = JSON.stringify(iValue);
+
+                if(iValue === undefined || iValue === null || usedValueKeys.has(iValueKey)) {
+                    continue;
+                }
+                usedValueKeys.add(iValueKey);
+                criteriaParts.push(reverter.convertCriteriaForValue(iValue));
+            }
+
+            return criteriaParts.length === 0
+                ? null
+                : criteriaParts.length === 1
+                    ? criteriaParts[0]
+                    : Criteria.or(criteriaParts);
         }
     },
 
@@ -2904,7 +2978,6 @@ PostgreSQLService.addClassProperties({
 
                 console.log("performReadOperation: ", readOperation);
                 console.log("asRawOperation: ", rawDataOperation.sql);
-                readOperation;
 
 
                 if(rawDataOperation.sql) {
@@ -2929,7 +3002,6 @@ PostgreSQLService.addClassProperties({
             //return 
             firstPromise.then(function(firstReadUpdateOperation) {
                 readOperationExecutedCount = firstReadUpdateOperation.readOperationExecutedCount;
-                readOperation;
 
                 if(readOperationsCount > 1) {
                     let innerReadOperationsCount = readOperations.length;
@@ -2940,8 +3012,6 @@ PostgreSQLService.addClassProperties({
 
                         nextPromise.then(function(responseOperation) {
                             var isNotLast;
-
-                            readOperation;
 
                             readOperationExecutedCount++;
                             isNotLast = (innerReadOperationsCount - readOperationExecutedCount +1) > 0;
