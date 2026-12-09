@@ -1413,7 +1413,6 @@ PostgreSQLService.addClassProperties({
                 // rawReadExpressionMap,
 
                 // iRawDataOperation,
-                iReadOperation,
                 // iReadOperationExecutionPromise,
                 // iPreviousReadOperationExecutionPromise,
                 objectDescriptor = readOperation.target,
@@ -1424,7 +1423,6 @@ PostgreSQLService.addClassProperties({
                 rawDataPrimaryKeys = mapping.rawDataPrimaryKeys,
                 primaryKeyPropertyDescriptors = mapping.primaryKeyPropertyDescriptors,
                 criteria = readOperation.criteria,
-                criteriaSyntax,
                 criteriaQualifiedProperties = criteria && criteria.qualifiedProperties,
                 rawReadExpressions,
                 // dataChanges = data,
@@ -1456,7 +1454,7 @@ PostgreSQLService.addClassProperties({
                 If the readOperation specifies only one readExpression, we'll respect that. Otherwise, we'd return a json construct, so we need to make sure we include the primary keys.
             */
 
-            if(useDefaultExpressions || (readExpressions && readExpressions.length > 1)) {
+            if (useDefaultExpressions || (readExpressions && readExpressions.length > 1)) {
 
                 //Adds the primaryKeys to the columns fetched
                 if(rawDataPrimaryKeys) {
@@ -1531,12 +1529,6 @@ PostgreSQLService.addClassProperties({
 
 
             //if (readExpressions) {
-            let i, iMapping, countI, iExpression, iExpressionSyntax, isComplexExpression = false, iRawPropertyNames, iObjectRule, iPropertyDescriptor, iValueSchemaDescriptor, iValueDescriptorReference, iValueDescriptorReferenceMapping, iInversePropertyObjectRule, iRawDataMappingRules, iRawDataMappingRulesIterator,
-            iRawDataMappingRule,
-            iRawDataMappingRuleConverter,
-            iIsInlineReadExpression, iSourceJoinKey, iInversePropertyDescriptor, iObjectRuleConverter,
-            // userLocaleCriteria, iKey, iValue, iAssignment, iPrimaryKey, iPrimaryKeyValue, iInversePropertyObjectRuleConverter, iRawDataMappingRuleConverterForeignDescriptorMappings, iDestinationJoinKey,
-            iReadOperationCriteria;
 
             // if(criteria && criteria.parameters.DataServiceUserLocales) {
             //     userLocaleCriteria = new Criteria().initWithExpression("locales == $DataServiceUserLocales", {
@@ -1577,645 +1569,52 @@ PostgreSQLService.addClassProperties({
                     - so this should mean that by the time we're here, a readOperation's iExpression are all handled by this rawDataService.
             */
 
-
-
             rawReadExpressions = new Set();
-            for(i=0, countI = readExpressions.length;(i<countI); i++) {
-                //Reset as we can now have propertyDescriptors from subclasse mixed in
-                iMapping = mapping;
-                iExpression = readExpressions[i];
-                isComplexExpression = false;
-                iRawPropertyNames = iMapping.mapObjectPropertyNameToRawPropertyNames(iExpression);
-                iObjectRule = iMapping.objectMappingRuleForPropertyName(iExpression);
-                iObjectRuleConverter = iObjectRule && iObjectRule.converter;
-                //iPropertyDescriptor = iObjectRule && iObjectRule.propertyDescriptor;
-                iPropertyDescriptor = objectDescriptor.propertyDescriptorNamed(iExpression);
-
-                iRawDataMappingRules = iMapping.rawDataMappingRulesForObjectProperty(iExpression);  
-
-                /* It's either a valid complex expression, if it starts by a property that exists, a property from a subtype if isObjectDescriptorStoreShared is true, or a mistake...*/
-                if(!iPropertyDescriptor) {
-
-                    if(isObjectDescriptorStoreShared && !rawDataPrimaryKeys.includes(iExpression) && (iPropertyDescriptor = objectDescriptor.descendantPropertyDescriptorNamed(iExpression))) {
-                        let descendantObjectDescriptor = iPropertyDescriptor.owner,
-                            descendantObjectDescriptorMapping = this.mappingForType(descendantObjectDescriptor);
-
-                        iRawPropertyNames = descendantObjectDescriptorMapping.mapObjectPropertyNameToRawPropertyNames(iExpression);
-                        iObjectRule = descendantObjectDescriptorMapping.objectMappingRuleForPropertyName(iExpression);
-                        iObjectRuleConverter = iObjectRule && iObjectRule.converter;
-
-                        //Override from above
-                        iRawDataMappingRules = descendantObjectDescriptorMapping.rawDataMappingRulesForObjectProperty(iExpression);
-
-                        //Override for the rest of the loop
-                        iMapping = descendantObjectDescriptorMapping
-
-                    } else {
-                        /* 
-                            we're not supporting read expressions that are more than just a property name yet but do if they're in a propertyDescriptor's defiinition.
-                            So let's get closer as it will help us deal with this as well.
-                        */
-                        iExpressionSyntax = parse(iExpression);
-                        let iExpressionSyntaxProperties = syntaxProperties(iExpressionSyntax);
-                        if(!iExpressionSyntaxProperties || (iExpressionSyntaxProperties.length === 1 && iExpressionSyntaxProperties[0] === iExpression)) {
-                            console.warn("Ignoring readExpressions '"+iExpression+"' as it's not a known property of "+objectDescriptor.name);
-                            continue;
-                        } else {
-                            //We need to handle it where we do iPropertyDescriptor's definition further down here
-                            isComplexExpression = true;
-                        }
-                    }
-                }
-                
-                iRawDataMappingRulesIterator = iRawDataMappingRules && iRawDataMappingRules.values();
-
-                /*
-                    If a relationship is overriden in an ObjectDescriptor because the destination is different from what is inherited,
-                    BUT the mapping for the subclass doesn't override as it would be the same thing, 
-                    then iPropertyDescriptor and iObjectRule.propertyDescriptor are different.
-
-                    iPropertyDescriptor's _valueDescriptorReference is the correct desstination
-                    where iObjectRule.propertyDescriptor._valueDescriptorReference is the relationship destination as set in the parent object descriptor.
-                */
-                iValueDescriptorReference = iObjectRule && iObjectRule.propertyDescriptor._valueDescriptorReference && iObjectRule.propertyDescriptor._valueDescriptorReference === iPropertyDescriptor._valueDescriptorReference 
-                    ? iObjectRule.propertyDescriptor._valueDescriptorReference 
-                    : iPropertyDescriptor._valueDescriptorReference,
-                iValueDescriptorReferenceMapping = iValueDescriptorReference && this.mappingForType(iValueDescriptorReference);
-
-                if(iValueDescriptorReference) {
-                    iValueSchemaDescriptor = this.rawDataDescriptorForObjectDescriptor(iValueDescriptorReference);
-                }
-
-                iIsInlineReadExpression = (
-                    !iObjectRule ||
-                    !iValueSchemaDescriptor ||
-                    !iObjectRuleConverter ||
-                    (
-                        iObjectRuleConverter &&
-                        (
-                            iObjectRuleConverter instanceof RawEmbeddedValueToObjectConverter ||
-                            iObjectRuleConverter instanceof KeyValueArrayToMapConverter
-                        )
-                    )
-                );
-
-
-                /*
-                    Let's not go the extra mile of fetching relationships if we're not asked to explicitely by the readOperation having readExpressions spcified.
-
-                    So we test for useDefaultExpressions first.
-                */
-                if(!useDefaultExpressions && (!iRawDataMappingRules || iRawDataMappingRules.size === 0)) {
-
-                    //Take care of single raw expressions typically sent by service itself for builing nested select statement, like for the from clause for defaults
-                    if(countI === 1 && columnNames.has(iExpression)) {
-                        escapedRawReadExpressions.add(this.mapPropertyDescriptorRawReadExpressionToSelectExpression(iPropertyDescriptor,iExpression, iMapping, operationLocales, tableName));
-                    }
-                    //console.log("A - "+objectDescriptor+" - "+ iExpression);
-                    // else if(isReadOperationForSingleObject && !iIsInlineReadExpression) {
-                    else if(!iIsInlineReadExpression) {
-                        /*
-                            we find our primaryKey on the other side, we can just use the converter since we have the primary key value:
-                        */
-
-
-                        //This fixes staffingHistory, but all positions in the childPositions array are missing titles.
-                        //Consider this a proof of concept instead of a fix
-
-                        //This is breaking for titles because that IS an inline read expression
-                       if (isReadOperationForSingleObject) {
-                        iReadOperationCriteria = iObjectRuleConverter.convertCriteriaForValue(typeof criteria.parameters === "string" ? criteria.parameters : criteria.parameters.id);
-                       } else {
-                        iReadOperationCriteria = criteria;
-                       }
-
-
-                        rawDataOperation.criteria = iReadOperationCriteria;
-
-                        //This is similar to what we do on 1709 -... need to clean up and re-factor to consolidate
-                        if(readExpressionsCount === 1) {
-
-                            rawDataOperation.target = iValueDescriptorReference;
-
-                            let iValueDescriptorReferenceTableName = this.tableForObjectDescriptor(iValueDescriptorReference);
-                            rawDataOperation.objectDescriptor = iValueDescriptorReference;
-                            rawDataOperation.tableName = iValueDescriptorReferenceTableName;
-                            let targetMapping = this.mappingForType(iValueDescriptorReference);
-                            rawDataOperation.mapping = targetMapping;
-
-                                                                    //Set what to fetch to be all columns of the table hosting objects at the end of the relationship
-                            let iValueDescriptorReferenceColumnNames = this.columnNamesForObjectDescriptor(iValueDescriptorReference);
-                            //let escapedRawReadExpressions = iValueDescriptorReferenceColumnNames.map(columnName => this.qualifiedNameForColumnInTable(columnName, iValueDescriptorReferenceTableName));
-                            let targetRawDataMappingRules = rawDataOperation.mapping.rawDataMappingRules;
-
-                            escapedRawReadExpressions = [];
-
-                            //Adds the primaryKeys to the columns fetched
-                            if(rawDataPrimaryKeys) {
-                                rawDataPrimaryKeys.forEach(item => escapedRawReadExpressions.add(this.qualifiedNameForColumnInTable(item,iValueDescriptorReferenceTableName)));
-                            } else if(primaryKeyPropertyDescriptors) {
-                                primaryKeyPropertyDescriptors.forEach(item => escapedRawReadExpressions.add(this.qualifiedNameForColumnInTable(item.name, iValueDescriptorReferenceTableName)));
-                            }
-
-                            for(let iColumnName in targetRawDataMappingRules) {
-                                let iRule = targetRawDataMappingRules[iColumnName];
-                                escapedRawReadExpressions.push(
-                                    this.mapPropertyDescriptorRawReadExpressionToSelectExpression(iRule.propertyDescriptor,iRule.targetPath, targetMapping, operationLocales, iValueDescriptorReferenceTableName)
-                                )
-                            }
-                            
-                            rawDataOperation.columnNames = escapedRawReadExpressions;
-                            //We're not returning anything from the original objectDescriptor.
-                            //REVIEW - needs to be better structured when we can make it more general
-                            rawReadExpressions = null;
-
-                        }
-
-
-                    } else {
-                        /*
-                            This is the case where we have an arbitrary criteria on objectDescriptor. The best we can do might be to combine that criteria with the criteria to fetch iExpression, which will return all possibles, make sure we add the foreign key if it's not id in rawReadExpressions, and once we've pushed the results client side, since the foreignKey converter now look in memory first, it will find  what it needs.
-
-                            Our stringification to SQL has been coded so far to work with object-level semantics. So we're going to stick to that for now.
-
-                        */
-
-                        iSourceJoinKey = iObjectRule && iObjectRule.sourcePath;
-                        //    iConverterExpression = iObjectRuleConverter && iObjectRuleConverter.convertExpression;
-                        //    iConverterSyntax = iObjectRuleConverter && iObjectRuleConverter.convertSyntax;
-                        if(iSourceJoinKey && rawDataPrimaryKeys.indexOf(iSourceJoinKey) === -1) {
-                            /* we host the foreign key, we add it to rawReadExpressions so the client can stich things together, or issue a new fetch as needed */
-                            rawReadExpressions.add(iSourceJoinKey);
-                        }
-
-
-                        iInversePropertyDescriptor = iValueDescriptorReference && iValueDescriptorReference.propertyDescriptorForName(iPropertyDescriptor.inversePropertyName);
-
-                        if(iInversePropertyDescriptor) {
-                            /*
-                                we need to start with iInversePropertyDescriptor.name and combine the left side(s) of readOperation.criteria with it. If a left side is a toOne or inline property it means
-
-                                ${iInversePropertyoDescriptor.name}.someToOneProperty {operator} -right side-
-
-                                and if it's a to-many:
-
-                                ${iInversePropertyoDescriptor.name}{someToOneProperty {operator} -right side-}
-
-                                We need a property iterator on frb syntax...
-
-                                We basically need to do something simmila to EOF
-
-                                qualifierMigratedFromEntityRelationshipPath
-                            */
-                            if(criteria) {
-                                //console.log("ReadExpression:"+ objectDescriptor.name + "-" + iPropertyDescriptor.name+"Implementation missing to support prefetching relationship read expressions combined with arbitrary criteria");
-                                if(iInversePropertyDescriptor.cardinality === 1) {
-
-                                } else {
-
-                                }
-
-
-                                if(iReadOperationCriteria) {
-
-                                    if(!iIsInlineReadExpression && !iReadOperation) {
-
-                                        iReadOperation = new DataOperation();
-                                        iReadOperation.clientId = readOperation.clientId;
-                                        iReadOperation.referrer = readOperation;
-                                        iReadOperation.type = DataOperation.Type.ReadOperation;
-                                        iReadOperation.target = iValueDescriptorReference;
-                                        iReadOperation.data = {};
-                                        (readOperations || (readOperations = [])).push(iReadOperation);
-
-                                    }
-                                }
-
-                            }
-
-                        } else {
-                            /*
-                            TODO: If it's missing, we can proabably create it with the mapping info we have on eiher side.
-                            remove the else and test first and once created proceed;
-                            */
-                            //console.error("Can't fulfill fetching read expression '"+iExpression+"'. No inverse property descriptor was found for '"+objectDescriptor.name+"', '"+iExpression+"' with inversePropertyName '"+iPropertyDescriptor.inversePropertyName+"'");
-
-                            if(iPropertyDescriptor && (iPropertyDescriptor.definition /* UNCOMMENT ME AND FINISH THE JOB TO HANDLE: || isComplexExpression === true*/)) {
-
-                                /*
-                                    TODO / FIXME!!! : if iExpression is a complex expression, then it is similar to a propertyDescriptor's definition. So this needs to be adapted to address that as well
-                                    
-                                    We land here for an read expression that's a propertyDescriptor, but has a definition.
-                                    There may also be a criteria involved if we're resolving the property of an object.
-
-                                    But because it's a propertyDescriptor with a definition, we may not have the type it points to. That information is discoverable, and would be stored in the propertyDescriptor at runtime, increasing speed the next time we're asked the same thing.
-
-                                    With a bit of luck (not sure about aliases if the same table is traversed mutiple times, we haven't used aliases so far) creating the joins for the current expression from objectDescriptor.iExpression -> wherever it goes, involves the same join logic back. So if we can descover at the end of he discovery the type it goes to, we might just be able to swap the from tableName to the table storing the new type.
-                                */
-                                /*
-                                    Combine definition and criteria.
-                                */
-                                var definitionCriteria = new Criteria().initWithExpression(iPropertyDescriptor.definition),
-                                    combinedCriteria = definitionCriteria.and(criteria);
-
-
-                                var aSQLJoinStatements = new SQLJoinStatements(),
-                                    aRawExpression = this.stringify(combinedCriteria.syntax, combinedCriteria.parameters, [iMapping], operationLocales, aSQLJoinStatements),
-                                    aSQLJoinStatementsOrderedJoins = aSQLJoinStatements.orderedJoins(),
-                                    lastJoin = aSQLJoinStatementsOrderedJoins && aSQLJoinStatementsOrderedJoins[aSQLJoinStatementsOrderedJoins.length-1],
-                                    firstJoin = aSQLJoinStatementsOrderedJoins && aSQLJoinStatementsOrderedJoins[0],
-                                    lastJoinRightDataSet = lastJoin.rightDataSet,
-                                    lastJoinRightDataSetAlias = lastJoin.rightDataSetAlias,
-                                    lastJoinRightDataSetObjecDescriptor = lastJoin.rightDataSetObjecDescriptor,
-                                    destinationColumnNames,
-                                    firstJoinLeftDataSet,
-                                    firstJoinLeftDataSetAlias,
-                                    firstJoinLeftDataSetObjecDescriptor;
-
-                                /*
-                                    We're hijacking the main query if there's only one readExpressions,
-                                    so we're overriding the variables that were set for the original query.
-                                */
-                                if(lastJoinRightDataSetObjecDescriptor && readExpressions.length === 1) {
-                                    /*
-                                        part of inverting the statement
-                                    */
-                                    tableName = this.tableForObjectDescriptor(lastJoinRightDataSetObjecDescriptor);
-                                    firstJoinLeftDataSet = firstJoin.leftDataSet;
-                                    firstJoin.leftDataSet = tableName;
-
-                                    firstJoinLeftDataSetObjecDescriptor = firstJoin.leftDataSetObjecDescriptor;
-                                    firstJoin.leftDataSetObjecDescriptor = lastJoinRightDataSetObjecDescriptor;
-
-                                    firstJoinLeftDataSetAlias = firstJoin.leftDataSetAlias;
-                                    firstJoin.leftDataSetAlias = lastJoinRightDataSetAlias;
-
-                                    lastJoin.rightDataSet = firstJoinLeftDataSet;
-                                    lastJoin.rightDataSetObjecDescriptor  = firstJoinLeftDataSetObjecDescriptor;
-                                    lastJoin.rightDataSetAlias = firstJoinLeftDataSetAlias;
-
-                                    schemaName = lastJoin.rightDataSetSchema || schemaName;
-
-                                    rawCriteria = new Criteria().initWithExpression(aRawExpression);
-
-                                    rawExpressionJoinStatements = aSQLJoinStatements;
-
-                                    destinationColumnNames = this.columnNamesForObjectDescriptor(lastJoinRightDataSetObjecDescriptor);
-
-                                    escapedRawReadExpressions = destinationColumnNames.map(columnName => this.qualifiedNameForColumnInTable(columnName, tableName));
-
-                                    useDefaultExpressions = true;
-
-
-
-                                    /*
-                                        Version with sub-query:
-                                    */
-                                    iReadOperation = new DataOperation();
-                                    iReadOperation.clientId = readOperation.clientId;
-                                    iReadOperation.referrer = readOperation;
-                                    iReadOperation.referrerId = readOperation.id;
-                                    iReadOperation.type = DataOperation.Type.ReadOperation;
-                                    iReadOperation.target = lastJoinRightDataSetObjecDescriptor;
-                                    iReadOperation.data = {};
-                                    (readOperations || (readOperations = [])).push(iReadOperation);
-
-                                    //We hijack the rawDataOperation variable that was passed on to us, so it won't have sql on it.
-                                    rawDataOperation = Object.clone(rawDataOperation);
-
-                                    /*
-                                        This is dirty and will need to be re-factored, but here that will allow us to use the work done here until we actually do it while processing a regular iReadOperation, which would likely mean having inversed the expression.
-
-                                        In the mean time, will set the ready-to-use rawDataOperation on the iReadOperation
-                                    */
-                                    iReadOperation.rawDataOperation = rawDataOperation;
-
-                                }
-
-                            }
-
-                            iReadOperation = null;
-                        }
-
-                    }
-
-                } else {
-                    //console.log("B - "+objectDescriptor+" - "+ iExpression);
-                    var iTargetPath, anEscapedExpression;
-                    while((iRawDataMappingRule = iRawDataMappingRulesIterator.next().value)) {
-                        iReadOperationCriteria = null;
-
-                        //if(iIsInlineReadExpression) {
-                        //We want foreign keys as well regardless so client can at least re-issue a query
-                        iTargetPath = iRawDataMappingRule.targetPath;
-
-                        iRawDataMappingRuleConverter = iRawDataMappingRule.reverter;
-                        // iRawDataMappingRuleConverterForeignDescriptorMappings = iRawDataMappingRuleConverter && iRawDataMappingRuleConverter.foreignDescriptorMappings;
-                        iRawDataMappingRuleConverterForeignDescriptorMapping = iRawDataMappingRuleConverter && iRawDataMappingRuleConverter.foreignDescriptorMatchingRawProperty && iRawDataMappingRuleConverter.foreignDescriptorMatchingRawProperty(iTargetPath);
-
-                        if(columnNames.has(iTargetPath)) {
-                            //anEscapedExpression = this.mapRawReadExpressionToSelectExpression(iTargetPath, iRawDataMappingRule.propertyDescriptor, mapping, operationLocales, tableName);
-                            anEscapedExpression = this.mapPropertyDescriptorRawReadExpressionToSelectExpression(iPropertyDescriptor,iTargetPath, iMapping, operationLocales, tableName);
-
-
-
-
-                            // rawReadExpressions.add(anEscapedExpression);
-                            escapedRawReadExpressions.add(`${anEscapedExpression}`);
-                        }
-                        // rawReadExpressions.add(iRawDataMappingRule.targetPath);
-                        //}
-                        /*
-                            for now, we're only going to support getting relationships of one object.
-
-                            In the future we'll need to add a second phase following a general fetch, where we'll have to parse the json results and do for each rawData what we're doing here, trying to be smart about grouping the fetch of the same readExpression for different instances with an in/or, as long as we can tell them apart when we get them back.
-                        */
-                        if(!useDefaultExpressions && !iIsInlineReadExpression && criteria) {
-                            /*
-                                If we have a value descriptor with a schema that's not embedded, then we're going to create a new read operation to fetch it, so we keep it in readExpressions for further processing, otherwise it's an internal property and we remove it.
-                            */
-
-                            //We need to buil the criteria for the readOperation on iValueDescriptorReference / iValueSchemaDescriptor
-
-                                                            /*
-                                We start with readOperation criteria being
-
-                                _expression:'id == $id'
-                                _parameters:{id: 'cb3383a0-6bb5-45bb-9ed9-437d6a8c4dfa'}
-
-                                We need to create a criteria tha goes back from iValueDescriptorReference to objectDescriptor.
-
-                                The mapping expression and eventual converters contains the property involved:
-
-                                for example, Service has:
-                                "variants": {
-                                    "<->": "variantIds",
-                                    "converter": {"@": "variantsConverter"},
-                                    "debug":true
-                                },
-
-                                and variantsConverter has:
-                                    "convertExpression": "$.has(id)"
-                            */
-                            /*
-                                Simplified first pass to support key == value
-
-
-                                !!!!!WARNING:
-                                - this was only tested when readExpressions are specified, not when we use the defaults.
-
-                                - The code seems wrong for to-many:
-
-                                    iReadOperationCriteriaExpression = `${iInversePropertyDescriptor.name}.filter{${criteria.expression}}`;
-                                    It doesn't find what it should.
-
-                                - There's another problem, apparently only for the cases where the destination of a relationship is the same as the source, or if more than one readExpression is used at a time, the results of both readOperations get combined on the client side, with one or more readUpdate followed by a readCompleted.
-                            */
-                            criteriaSyntax = criteria.syntax;
-                            if(criteriaSyntax.type === "equals") {
-
-                                if(iRawDataMappingRuleConverterForeignDescriptorMapping) {
-                                    iValueDescriptorReference = iRawDataMappingRuleConverterForeignDescriptorMapping.type;
-                                    iValueDescriptorReferenceMapping = iValueDescriptorReference && this.mappingForType(iValueDescriptorReference);
-                                }
-
-                                //Special case easier to handle, when we fulfill readExpression for 1 object only:
-                                if(isReadOperationForSingleObject) {
-
-                                    if(readExpressionsCount === 1) {
-                                        //We can re-use the current operation to do what we want
-                                        //iReadOperation = readOperation;
-                                        // iReadOperation.target = iValueDescriptorReference;
-                                        // iReadOperation.data = {};
-
-                                        rawDataOperation.target = iValueDescriptorReference;
-
-                                        let iValueDescriptorReferenceTableName = this.tableForObjectDescriptor(iValueDescriptorReference);
-                                        rawDataOperation.objectDescriptor = iValueDescriptorReference;
-                                        rawDataOperation.tableName = iValueDescriptorReferenceTableName;
-                                        let targetMapping = this.mappingForType(iValueDescriptorReference);
-                                        rawDataOperation.mapping = targetMapping;
-
-
-                                        //Set what to fetch to be all columns of the table hosting objects at the end of the relationship
-                                        let iValueDescriptorReferenceColumnNames = this.columnNamesForObjectDescriptor(iValueDescriptorReference);
-                                        //let escapedRawReadExpressions = iValueDescriptorReferenceColumnNames.map(columnName => this.qualifiedNameForColumnInTable(columnName, iValueDescriptorReferenceTableName));
-                                        let targetRawDataMappingRules;
-
-                                        //We need to add rawDataMappingRules of all descendants
-                                        if(this.isObjectDescriptorStoreShared(rawDataOperation.objectDescriptor)/* && iTargetPath !== "hostDeviceConnections"*/) {
-                                            //console.warn("?????????????? "+rawDataOperation.objectDescriptor.name + " ObjectDescriptor Store Shared - "+iTargetPath);
-                                            targetRawDataMappingRules = rawDataOperation.mapping.rawDataMappingRulesIncludingStoredDescendants
-                                        } else {
-                                            //console.warn("?????????????? "+rawDataOperation.objectDescriptor.name + " ObjectDescriptor Store NOT Shared - "+iTargetPath);
-
-                                            targetRawDataMappingRules = rawDataOperation.mapping.rawDataMappingRules
-                                        }
-
-                                        escapedRawReadExpressions = [];
-
-                                        //Adds the primaryKeys to the columns fetched
-                                        if(rawDataPrimaryKeys) {
-                                            rawDataPrimaryKeys.forEach(item => escapedRawReadExpressions.add(this.qualifiedNameForColumnInTable(item,iValueDescriptorReferenceTableName)));
-                                        } else if(primaryKeyPropertyDescriptors) {
-                                            primaryKeyPropertyDescriptors.forEach(item => escapedRawReadExpressions.add(this.qualifiedNameForColumnInTable(item.name, iValueDescriptorReferenceTableName)));
-                                        }
-
-                                        for(let iColumnName in targetRawDataMappingRules) {
-                                            let iRule = targetRawDataMappingRules[iColumnName];
-                                            if(!iRule.propertyDescriptor) {
-                                                console.warn(`No property descriptor found for ${rawDataOperation.objectDescriptor.name}'s property "${iRule.sourcePath}"`);
-                                            } else {
-                                                escapedRawReadExpressions.push(
-                                                    this.mapPropertyDescriptorRawReadExpressionToSelectExpression(iRule.propertyDescriptor,iRule.targetPath, targetMapping, operationLocales, iValueDescriptorReferenceTableName)
-                                                )
-                                            }
-                                        }
-                                        
-                                        rawDataOperation.columnNames = escapedRawReadExpressions;
-                                        //We're not returning anything from the original objectDescriptor.
-                                        //REVIEW - needs to be better structured when we can make it more general
-                                        rawReadExpressions = null;
-
-
-                                        // iReadOperation = new DataOperation();
-                                        // iReadOperation.clientId = readOperation.clientId;
-                                        // iReadOperation.referrer = readOperation;
-                                        // iReadOperation.type = DataOperation.Type.ReadOperation;
-                                        // iReadOperation.target = iValueDescriptorReference;
-                                        // iReadOperation.data = {};
-                                        // (readOperations || (readOperations = [])).push(iReadOperation);
-    
-                                        //                                         //We're not returning anything from the original objectDescriptor.
-                                        // //REVIEW - needs to be better structured when we can make it more general
-                                        // rawReadExpressions= null;
-
-                                    }
-
-                                    /*
-                                        1/16/2025 : shortcut to test new logic in a specific case without impacting others for now
-                                    */
-                                    if(readOperation.hints?.snapshot) {
-
-                                        //Special case for handling a single toOne with a null foreignKey: we can return null right away without bothering making a fetch
-                                        // that would find nothing!
-                                        if(criteria.name === 'rawDataPrimaryKeyCriteria' && readOperation.data.readExpressions.length === 1 && iPropertyDescriptor.name === readOperation.data.readExpressions[0] && iPropertyDescriptor.cardinality === 1 && readOperation.hints?.snapshot[iTargetPath] === null) {
-                                            return null;
-                                        }
-
-                                        /* Thus is a use-case where there is no known inverse relationship */ 
-                                        if(!iRawDataMappingRule.reverter.convertCriteriaForValue) {
-                                            /*
-                                                #FIXME
-                                                UserIdentity fetching timezone bug, this ends up generating:
-
-                                                
-                                                This block doesn't use the snapshot value that is there, but it should, 
-                                                which is most likely part of the bug in mapCriteriaToRawCriteria(), building the wrong SQL
-
-                                                Otherwise, since we have the id of the UserIdenity that wants its timeZone, we should output something like
-                                                SELECT DISTINCT (SELECT to_jsonb(_) FROM (SELECT "TimeZone"."id","TimeZone"."identifier") as _) 
-                                                FROM "fordpath_v1"."TimeZone"
-                                                JOIN "fordpath_v1"."UserIdentity" ON "UserIdentity".zoneinfo = "TimeZone"."id" 
-                                                WHERE ("UserIdentity"."id" = '1ea439e5-92ff-47cb-a23f-d4a5c9cc41fd')
-
-                                                Where we join on the known mapping and add the comparison to the source id.
-                                                It's not as efficient as having the snapshot value, but it will work.
-                                            */
-                                            rawCriteria = this.mapCriteriaToRawCriteria(criteria, iMapping, operationLocales, (rawExpressionJoinStatements || (rawExpressionJoinStatements = new SQLJoinStatements())));
-                                            rawDataOperation.criteria = rawCriteria;
-                                            rawDataOperation.mapping = iMapping;
-                                        } else {
-                                            //Use the rule.
-                                            let mappingScope = iMapping._scope.nest(readOperation);
-                                            mappingScope = mappingScope.nest(readOperation.hints?.snapshot);
-                
-                                            rawDataOperation.criteria = iRawDataMappingRule.reverter.convertCriteriaForValue(iObjectRule.expression(mappingScope));
-                                        }
-            
-        
-                                    }
-                                    else if(criteria.name === 'rawDataPrimaryKeyCriteria') {
-                                        rawDataOperation.criteria = iRawDataMappingRuleConverter.convertCriteriaForValue(criteria.parameters.id)
-                                    } else {
-                                        /*
-                                            we find our primaryKey on the other side, we can just use the converter since we have the primary key value:
-                                        */
-                                            iInversePropertyDescriptor = iValueDescriptorReference && iValueDescriptorReference.propertyDescriptorForName(iPropertyDescriptor.inversePropertyName);
-                                        iInversePropertyObjectRule = iValueDescriptorReferenceMapping && iValueDescriptorReferenceMapping.objectMappingRuleForPropertyName(iPropertyDescriptor.inversePropertyName);
-                                        iInversePropertyObjectRuleConverter = iInversePropertyObjectRule && iInversePropertyObjectRule.converter;
-    
-                                        if(iInversePropertyDescriptor) {
-    
-                                            //This asssumes a single-field primary/foreign key matching and should be made more robust using iInversePropertyObjectRule syntax
-                                            if(iInversePropertyDescriptor.cardinality === 1) {
-                                                iReadOperationCriteriaExpression = `${iInversePropertyDescriptor.name}.${criteria.expression}`;
-    
-                                            } else {
-                                                iReadOperationCriteriaExpression = `${iInversePropertyDescriptor.name}.filter{${criteria.expression}}`;
-                                            }
-                                            iReadOperationCriteria = new Criteria().initWithExpression(iReadOperationCriteriaExpression, criteria.parameters);
-                                            // iReadOperationCriteria = iInversePropertyObjectRuleConverter.convertCriteriaForValue(criteria.parameters.id);
-                                        }
-                                        else {
-                                            //console.error("Can't fulfill fetching read expression '"+iExpression+"'. No inverse property descriptor was found for '"+objectDescriptor.name+"', '"+iExpression+"' with inversePropertyName '"+iPropertyDescriptor.inversePropertyName+"'");
-                                        }
-                                    }
-
-                          
-
-                                } else {
-                                    /*
-                                        More general case where we need to combine the criteria with rebasing the criteria.
-
-                                    */
-                                    iInversePropertyDescriptor = iValueDescriptorReference && iValueDescriptorReference.propertyDescriptorForName(iPropertyDescriptor.inversePropertyName);
-
-                                    if(iInversePropertyDescriptor) {
-                                        var iReadOperationCriteriaExpression;
-                                        if(iInversePropertyDescriptor.cardinality === 1) {
-                                            iReadOperationCriteriaExpression = `${iInversePropertyDescriptor.name}.${criteria.expression}`;
-
-                                        } else {
-                                            iReadOperationCriteriaExpression = `${iInversePropertyDescriptor.name}.filter{${criteria.expression}}`;
-                                        }
-
-                                        /*
-                                            Un-comment the next line to finish testing and immplementing. The filter block needs work to properly create the right joins primarily.
-                                        */
-
-                                        // iReadOperationCriteria = new Criteria().initWithExpression(iReadOperationCriteriaExpression, criteria.parameters);
-                                    }
-                                    else {
-                                        //console.error("Can't fulfill fetching read expression '"+iExpression+"'. No inverse property descriptor was found for '"+objectDescriptor.name+"', '"+iExpression+"' with inversePropertyName '"+iPropertyDescriptor.inversePropertyName+"'");
-                                    }
-
-                                }
-
-
-                                if(iReadOperationCriteria && !iReadOperation) {
-                                    iReadOperation = new DataOperation();
-                                    iReadOperation.clientId = readOperation.clientId;
-                                    iReadOperation.referrer = readOperation;
-                                    iReadOperation.type = DataOperation.Type.ReadOperation;
-                                    iReadOperation.target = iValueDescriptorReference;
-                                    iReadOperation.data = {};
-                                    (readOperations || (readOperations = [])).push(iReadOperation);
-                                }
-                                //(readOperations || (readOperations = [])).push(iReadOperation);
-
-
-                            } else {
-                                //console.log("No implementation yet for external read expressions with a non equal criteria");
-                            }
-                        //    iReadOperationCriteria = iObjectRuleConverter.convertCriteriaForValue(criteria.parameters.id);
-
-                            /*
-                            iInversePropertyDescriptor = iValueDescriptorReference.propertyDescriptorForName(iPropertyDescriptor.inversePropertyName);
-
-                            if(iInversePropertyDescriptor) {
-                                //Let's try to
-
-                            } else {
-
-                                // TODO: If it's missing, we can proabably create it with the mapping info we have on eiher side.
-                                // remove the else and test first and once created proceed;
-
-                                console.error("Can't fulfill fetching read expression '"+iExpression+"'. No inverse property descriptor was found for '"+objectDescriptor.name+"', '"+iExpression+"' with inversePropertyName '"+iPropertyDescriptor.inversePropertyName+"'");
-                                iReadOperation = null;
-                            }
-                            */
-                        }
-                    }
-                }
-
-                if (iReadOperation) {
-                    /***********
-                     * Ensure RawDataServices responsible for handling the event 
-                     * are registered on the ObjectDescriptor's composedPath
-                     * 
-                     * A ReadOperation sent to the worker can result in ReadOperations
-                     * for multiple types via readExpressions. 
-                     */
-                    ObjectDescriptor.prepareToDispatchDataOperation(iReadOperation.target);
-                }
-                
-
-                if(iReadOperation && iPropertyDescriptor.isLocalizable) {
-                    iReadOperation.locales = operationLocales;
-                }
-                // if(iReadOperationCriteria && iPropertyDescriptor.isLocalizable) {
-                //     iReadOperationCriteria = userLocaleCriteria.and(iReadOperationCriteria);
-                // }
-
-                if(iReadOperation && iReadOperationCriteria) {
-                    iReadOperation.criteria = iReadOperationCriteria;
-                }
-
-                // if(iReadOperation && (readExpressionsCount > 1) && (i>0)) {
-                //     readOperations.push(iReadOperation);
-                // }
+            /*
+                The per-readExpression loop lives in _mapReadExpressionsToRawReadOperation().
+                It reads and updates the shared state below; we copy the updated values back.
+                It returns null when the read can be fulfilled without a query (see the null toOne foreign key shortcut).
+            */
+            let readExpressionsMappingState = {
+                objectDescriptor: objectDescriptor,
+                mapping: mapping,
+                readExpressions: readExpressions,
+                readExpressionsCount: readExpressionsCount,
+                rawDataPrimaryKeys: rawDataPrimaryKeys,
+                primaryKeyPropertyDescriptors: primaryKeyPropertyDescriptors,
+                criteria: criteria,
+                criteriaQualifiedProperties: criteriaQualifiedProperties,
+                isReadOperationForSingleObject: isReadOperationForSingleObject,
+                operationLocales: operationLocales,
+                columnNames: columnNames,
+                isObjectDescriptorStoreShared: isObjectDescriptorStoreShared,
+
+                rawDataOperation: rawDataOperation,
+                rawReadExpressions: rawReadExpressions,
+                readOperations: readOperations,
+                schemaName: schemaName,
+                tableName: tableName,
+                escapedRawReadExpressions: escapedRawReadExpressions,
+                useDefaultExpressions: useDefaultExpressions,
+                rawCriteria: rawCriteria,
+                rawExpressionJoinStatements: rawExpressionJoinStatements
+            };
+
+            if(this._mapReadExpressionsToRawReadOperation(readOperation, readExpressionsMappingState) === null) {
+                return null;
             }
+
+            ({
+                rawDataOperation,
+                rawReadExpressions,
+                readOperations,
+                schemaName,
+                tableName,
+                escapedRawReadExpressions,
+                useDefaultExpressions,
+                rawCriteria,
+                rawExpressionJoinStatements
+            } = readExpressionsMappingState);
 
             //if(readExpressions.length && objectDescriptor.name === "Service") console.warn(objectDescriptor.name+" Read expressions \""+JSON.stringify(readExpressions)+"\" left are most likely a relationship which isn't supported yet.");
 
@@ -2355,6 +1754,897 @@ PostgreSQLService.addClassProperties({
         }
     },
 
+    /**
+     * Handles each of a read operation's readExpressions for mapReadOperationToRawReadOperation():
+     * adds select expressions for inline properties, and creates the derived read operations,
+     * or redirects ("hijacks") the main query, for relationships.
+     *
+     * Extracted as-is from mapReadOperationToRawReadOperation(). state carries that method's
+     * local variables: the read-only inputs, and the values this updates, which it writes back
+     * to state before returning.
+     *
+     * @param {DataOperation} readOperation
+     * @param {Object} state
+     * @returns {Object|null} state, or null when the read operation needs no query
+     */
+    _mapReadExpressionsToRawReadOperation: {
+        value: function _mapReadExpressionsToRawReadOperation(readOperation, state) {
+            const objectDescriptor = state.objectDescriptor,
+                mapping = state.mapping,
+                readExpressionsCount = state.readExpressionsCount,
+                rawDataPrimaryKeys = state.rawDataPrimaryKeys,
+                primaryKeyPropertyDescriptors = state.primaryKeyPropertyDescriptors,
+                criteria = state.criteria,
+                criteriaQualifiedProperties = state.criteriaQualifiedProperties,
+                isReadOperationForSingleObject = state.isReadOperationForSingleObject,
+                operationLocales = state.operationLocales,
+                columnNames = state.columnNames,
+                isObjectDescriptorStoreShared = state.isObjectDescriptorStoreShared;
+
+            let rawDataOperation = state.rawDataOperation,
+                readExpressions = state.readExpressions,
+                rawReadExpressions = state.rawReadExpressions,
+                readOperations = state.readOperations,
+                schemaName = state.schemaName,
+                tableName = state.tableName,
+                escapedRawReadExpressions = state.escapedRawReadExpressions,
+                useDefaultExpressions = state.useDefaultExpressions,
+                rawCriteria = state.rawCriteria,
+                rawExpressionJoinStatements = state.rawExpressionJoinStatements;
+
+            let criteriaSyntax;
+
+            let i, iMapping, countI, iExpression, iPrimaryKey, iExpressionSyntax, isComplexExpression = false, iRawPropertyNames, iObjectRule, iPropertyDescriptor, iValueSchemaDescriptor, iValueDescriptorReference, iValueDescriptorReferenceMapping, iInversePropertyObjectRule, iRawDataMappingRules, iRawDataMappingRulesIterator,
+            iRawDataMappingRule,
+            iRawDataMappingRuleConverter,
+            iIsInlineReadExpression, iSourceJoinKey, iInversePropertyDescriptor, iObjectRuleConverter,
+            //Previously undeclared, which made them implicit globals:
+            iRawDataMappingRuleConverterForeignDescriptorMapping, iInversePropertyObjectRuleConverter,
+            // userLocaleCriteria, iKey, iValue, iAssignment, iPrimaryKey, iPrimaryKeyValue, iRawDataMappingRuleConverterForeignDescriptorMappings, iDestinationJoinKey,
+            iReadOperationCriteria;
+
+            let isNestedReadExpression = false;
+            if (readOperation.hints?.readExpressionsByPrimaryKey && readExpressions.length > 1) {
+                let readExpressionsByPrimaryKey = readOperation.hints?.readExpressionsByPrimaryKey,
+                    nestedReadExpressions = [],
+                    primaryKey, innerExpressions;
+                for (primaryKey in readExpressionsByPrimaryKey) {
+                    innerExpressions = readExpressionsByPrimaryKey[primaryKey];
+                    for (let i = 0, n = innerExpressions.length; i < n; i++) {
+                        nestedReadExpressions.push({
+                            expression: innerExpressions[i],
+                            primaryKey: primaryKey
+                        })
+                    }
+                }
+                isNestedReadExpression = true;
+                readExpressions = nestedReadExpressions;
+            }
+
+            for(i=0, countI = readExpressions.length;(i<countI); i++) {
+                //Reset as we can now have propertyDescriptors from subclasse mixed in
+                iMapping = mapping;
+                if (isNestedReadExpression) {
+                    iExpression = readExpressions[i].expression;
+                    iPrimaryKey = readExpressions[i].primaryKey;
+                } else {
+                    iExpression = readExpressions[i];
+                }
+                
+                isComplexExpression = false;
+                iRawPropertyNames = iMapping.mapObjectPropertyNameToRawPropertyNames(iExpression);
+                iObjectRule = iMapping.objectMappingRuleForPropertyName(iExpression);
+                iObjectRuleConverter = iObjectRule && iObjectRule.converter;
+                //iPropertyDescriptor = iObjectRule && iObjectRule.propertyDescriptor;
+                iPropertyDescriptor = objectDescriptor.propertyDescriptorNamed(iExpression);
+
+                iRawDataMappingRules = iMapping.rawDataMappingRulesForObjectProperty(iExpression);
+
+                /* It's either a valid complex expression, if it starts by a property that exists, a property from a subtype if isObjectDescriptorStoreShared is true, or a mistake...*/
+                if(!iPropertyDescriptor) {
+
+                    if(isObjectDescriptorStoreShared && !rawDataPrimaryKeys.includes(iExpression) && (iPropertyDescriptor = objectDescriptor.descendantPropertyDescriptorNamed(iExpression))) {
+                        let descendantObjectDescriptor = iPropertyDescriptor.owner,
+                            descendantObjectDescriptorMapping = this.mappingForType(descendantObjectDescriptor);
+
+                        iRawPropertyNames = descendantObjectDescriptorMapping.mapObjectPropertyNameToRawPropertyNames(iExpression);
+                        iObjectRule = descendantObjectDescriptorMapping.objectMappingRuleForPropertyName(iExpression);
+                        iObjectRuleConverter = iObjectRule && iObjectRule.converter;
+
+                        //Override from above
+                        iRawDataMappingRules = descendantObjectDescriptorMapping.rawDataMappingRulesForObjectProperty(iExpression);
+
+                        //Override for the rest of the loop
+                        iMapping = descendantObjectDescriptorMapping
+
+                    } else {
+                        /* 
+                            we're not supporting read expressions that are more than just a property name yet but do if they're in a propertyDescriptor's defiinition.
+                            So let's get closer as it will help us deal with this as well.
+                        */
+                        iExpressionSyntax = parse(iExpression);
+                        let iExpressionSyntaxProperties = syntaxProperties(iExpressionSyntax);
+                        if(!iExpressionSyntaxProperties || (iExpressionSyntaxProperties.length === 1 && iExpressionSyntaxProperties[0] === iExpression)) {
+                            console.warn("Ignoring readExpressions '"+iExpression+"' as it's not a known property of "+objectDescriptor.name);
+                            continue;
+                        } else {
+                            //We need to handle it where we do iPropertyDescriptor's definition further down here
+                            isComplexExpression = true;
+                        }
+                    }
+                }
+                
+                iRawDataMappingRulesIterator = iRawDataMappingRules && iRawDataMappingRules.values();
+
+                /*
+                    If a relationship is overriden in an ObjectDescriptor because the destination is different from what is inherited,
+                    BUT the mapping for the subclass doesn't override as it would be the same thing, 
+                    then iPropertyDescriptor and iObjectRule.propertyDescriptor are different.
+
+                    iPropertyDescriptor's _valueDescriptorReference is the correct desstination
+                    where iObjectRule.propertyDescriptor._valueDescriptorReference is the relationship destination as set in the parent object descriptor.
+                */
+                iValueDescriptorReference = iObjectRule && iObjectRule.propertyDescriptor._valueDescriptorReference && iObjectRule.propertyDescriptor._valueDescriptorReference === iPropertyDescriptor._valueDescriptorReference 
+                    ? iObjectRule.propertyDescriptor._valueDescriptorReference 
+                    : iPropertyDescriptor._valueDescriptorReference,
+                iValueDescriptorReferenceMapping = iValueDescriptorReference && this.mappingForType(iValueDescriptorReference);
+
+                if(iValueDescriptorReference) {
+                    iValueSchemaDescriptor = this.rawDataDescriptorForObjectDescriptor(iValueDescriptorReference);
+                }
+
+                iIsInlineReadExpression = (
+                    !iObjectRule ||
+                    !iValueSchemaDescriptor ||
+                    !iObjectRuleConverter ||
+                    (
+                        iObjectRuleConverter &&
+                        (
+                            iObjectRuleConverter instanceof RawEmbeddedValueToObjectConverter ||
+                            iObjectRuleConverter instanceof KeyValueArrayToMapConverter
+                        )
+                    )
+                );
+
+
+                /*
+                    Let's not go the extra mile of fetching relationships if we're not asked to explicitely by the readOperation having readExpressions spcified.
+
+                    So we test for useDefaultExpressions first.
+                */
+                if(!useDefaultExpressions && (!iRawDataMappingRules || iRawDataMappingRules.size === 0)) {
+
+                    //Take care of single raw expressions typically sent by service itself for builing nested select statement, like for the from clause for defaults
+                    if(countI === 1 && columnNames.has(iExpression)) {
+                        escapedRawReadExpressions.add(this.mapPropertyDescriptorRawReadExpressionToSelectExpression(iPropertyDescriptor,iExpression, iMapping, operationLocales, tableName));
+                    }
+                    //console.log("A - "+objectDescriptor+" - "+ iExpression);
+                    else if(!iIsInlineReadExpression) {
+                        /*
+                            we find our primaryKey on the other side, we can just use the converter since we have the primary key value:
+                        */
+
+
+                        //This fixes staffingHistory, but all positions in the childPositions array are missing titles.
+                        //Consider this a proof of concept instead of a fix
+
+                        //This is breaking for titles because that IS an inline read expression
+                       if (isReadOperationForSingleObject) {
+                        iReadOperationCriteria = iObjectRuleConverter.convertCriteriaForValue(typeof criteria.parameters === "string" ? criteria.parameters : criteria.parameters.id);
+                       } else {
+                            let i, n, criteriaParts = [];
+
+                            for (i = 0, n = criteriaQualifiedProperties.length; i < n; i++) {
+                                criteriaParts.push(iObjectRuleConverter.convertCriteriaForValue(criteria.parameters[criteriaQualifiedProperties[i]]));
+                            }
+                            iReadOperationCriteria = Criteria.or(criteriaParts);
+                       }
+
+
+                        
+
+                        //This is similar to what we do on 1709 -... need to clean up and re-factor to consolidate
+                        if(readExpressionsCount === 1) {
+                        // if(i === 0) {
+                            rawDataOperation.criteria = iReadOperationCriteria;
+                            rawDataOperation.target = iValueDescriptorReference;
+
+                            let iValueDescriptorReferenceTableName = this.tableForObjectDescriptor(iValueDescriptorReference);
+                            rawDataOperation.objectDescriptor = iValueDescriptorReference;
+                            rawDataOperation.tableName = iValueDescriptorReferenceTableName;
+                            let targetMapping = this.mappingForType(iValueDescriptorReference);
+                            rawDataOperation.mapping = targetMapping;
+
+                                                                    //Set what to fetch to be all columns of the table hosting objects at the end of the relationship
+                            let iValueDescriptorReferenceColumnNames = this.columnNamesForObjectDescriptor(iValueDescriptorReference);
+                            //let escapedRawReadExpressions = iValueDescriptorReferenceColumnNames.map(columnName => this.qualifiedNameForColumnInTable(columnName, iValueDescriptorReferenceTableName));
+                            let targetRawDataMappingRules = rawDataOperation.mapping.rawDataMappingRules;
+
+                            escapedRawReadExpressions = [];
+
+                            //Adds the primaryKeys to the columns fetched
+                            if(rawDataPrimaryKeys) {
+                                rawDataPrimaryKeys.forEach(item => escapedRawReadExpressions.add(this.qualifiedNameForColumnInTable(item,iValueDescriptorReferenceTableName)));
+                            } else if(primaryKeyPropertyDescriptors) {
+                                primaryKeyPropertyDescriptors.forEach(item => escapedRawReadExpressions.add(this.qualifiedNameForColumnInTable(item.name, iValueDescriptorReferenceTableName)));
+                            }
+
+                            for(let iColumnName in targetRawDataMappingRules) {
+                                let iRule = targetRawDataMappingRules[iColumnName];
+                                escapedRawReadExpressions.push(
+                                    this.mapPropertyDescriptorRawReadExpressionToSelectExpression(iRule.propertyDescriptor,iRule.targetPath, targetMapping, operationLocales, iValueDescriptorReferenceTableName)
+                                )
+                            }
+                            
+                            rawDataOperation.columnNames = escapedRawReadExpressions;
+                            //We're not returning anything from the original objectDescriptor.
+                            //REVIEW - needs to be better structured when we can make it more general
+                            rawReadExpressions = null;
+
+                        } else if(iReadOperationCriteria) {
+                            (readOperations || (readOperations = [])).push(
+                                this._derivedReadOperationForReadOperation(readOperation, iValueDescriptorReference, iReadOperationCriteria)
+                            );
+                        }
+
+
+                    // } else if (!iIsInlineReadExpression && iObjectRuleConverter.convertSyntax.type === "has") {
+
+                    //             let i, n, criteriaParts = [];
+
+                    //             for (i = 0, n = criteriaQualifiedProperties.length; i < n; i++) {
+                    //                 criteriaParts.push(iObjectRuleConverter.convertCriteriaForValue(criteria.parameters[criteriaQualifiedProperties[i]]));
+                    //             }
+                    //             iReadOperationCriteria = Criteria.or(criteriaParts);
+
+                    //             // if(!iReadOperation) {
+
+                    //             //     iReadOperation = new DataOperation();
+                    //             //     iReadOperation.clientId = readOperation.clientId;
+                    //             //     iReadOperation.referrer = readOperation;
+                    //             //     iReadOperation.type = DataOperation.Type.ReadOperation;
+                    //             //     iReadOperation.target = iValueDescriptorReference;
+                    //             //     iReadOperation.data = {};
+                    //             //     (readOperations || (readOperations = [])).push(iReadOperation);
+                    //             // }
+                    } else {
+                        /*
+                            This is the case where we have an arbitrary criteria on objectDescriptor. The best we can do might be to combine that criteria with the criteria to fetch iExpression, which will return all possibles, make sure we add the foreign key if it's not id in rawReadExpressions, and once we've pushed the results client side, since the foreignKey converter now look in memory first, it will find  what it needs.
+
+                            Our stringification to SQL has been coded so far to work with object-level semantics. So we're going to stick to that for now.
+
+                        */
+
+                        iSourceJoinKey = iObjectRule && iObjectRule.sourcePath;
+                        //    iConverterExpression = iObjectRuleConverter && iObjectRuleConverter.convertExpression;
+                        //    iConverterSyntax = iObjectRuleConverter && iObjectRuleConverter.convertSyntax;
+                        if(iSourceJoinKey && rawDataPrimaryKeys.indexOf(iSourceJoinKey) === -1) {
+                            /* we host the foreign key, we add it to rawReadExpressions so the client can stich things together, or issue a new fetch as needed */
+                            rawReadExpressions.add(iSourceJoinKey);
+                        }
+
+
+                        iInversePropertyDescriptor = iValueDescriptorReference && iValueDescriptorReference.propertyDescriptorForName(iPropertyDescriptor.inversePropertyName);
+
+                        if(iInversePropertyDescriptor) {
+                            /*
+                                we need to start with iInversePropertyDescriptor.name and combine the left side(s) of readOperation.criteria with it. If a left side is a toOne or inline property it means
+
+                                ${iInversePropertyoDescriptor.name}.someToOneProperty {operator} -right side-
+
+                                and if it's a to-many:
+
+                                ${iInversePropertyoDescriptor.name}{someToOneProperty {operator} -right side-}
+
+                                We need a property iterator on frb syntax...
+
+                                We basically need to do something simmila to EOF
+
+                                qualifierMigratedFromEntityRelationshipPath
+                            */
+                            if(criteria) {
+                                //console.log("ReadExpression:"+ objectDescriptor.name + "-" + iPropertyDescriptor.name+"Implementation missing to support prefetching relationship read expressions combined with arbitrary criteria");
+                                if(iInversePropertyDescriptor.cardinality === 1) {
+
+                                } else {
+
+                                }
+
+
+                                /*
+                                    Unreachable as written: this branch is the else of "!iIsInlineReadExpression" above,
+                                    and iReadOperationCriteria isn't set on this path. Kept for when it's implemented.
+                                */
+                                if(iReadOperationCriteria && !iIsInlineReadExpression) {
+                                    (readOperations || (readOperations = [])).push(
+                                        this._derivedReadOperationForReadOperation(readOperation, iValueDescriptorReference, iReadOperationCriteria)
+                                    );
+                                }
+
+                            }
+
+                        } else {
+                            /*
+                            TODO: If it's missing, we can proabably create it with the mapping info we have on eiher side.
+                            remove the else and test first and once created proceed;
+                            */
+                            //console.error("Can't fulfill fetching read expression '"+iExpression+"'. No inverse property descriptor was found for '"+objectDescriptor.name+"', '"+iExpression+"' with inversePropertyName '"+iPropertyDescriptor.inversePropertyName+"'");
+
+                            if(iPropertyDescriptor && (iPropertyDescriptor.definition /* UNCOMMENT ME AND FINISH THE JOB TO HANDLE: || isComplexExpression === true*/)) {
+
+                                /*
+                                    TODO / FIXME!!! : if iExpression is a complex expression, then it is similar to a propertyDescriptor's definition. So this needs to be adapted to address that as well
+                                    
+                                    We land here for an read expression that's a propertyDescriptor, but has a definition.
+                                    There may also be a criteria involved if we're resolving the property of an object.
+
+                                    But because it's a propertyDescriptor with a definition, we may not have the type it points to. That information is discoverable, and would be stored in the propertyDescriptor at runtime, increasing speed the next time we're asked the same thing.
+
+                                    With a bit of luck (not sure about aliases if the same table is traversed mutiple times, we haven't used aliases so far) creating the joins for the current expression from objectDescriptor.iExpression -> wherever it goes, involves the same join logic back. So if we can descover at the end of he discovery the type it goes to, we might just be able to swap the from tableName to the table storing the new type.
+                                */
+                                /*
+                                    Combine definition and criteria.
+                                */
+                                var definitionCriteria = new Criteria().initWithExpression(iPropertyDescriptor.definition),
+                                    combinedCriteria = definitionCriteria.and(criteria);
+
+
+                                var aSQLJoinStatements = new SQLJoinStatements(),
+                                    aRawExpression = this.stringify(combinedCriteria.syntax, combinedCriteria.parameters, [iMapping], operationLocales, aSQLJoinStatements),
+                                    aSQLJoinStatementsOrderedJoins = aSQLJoinStatements.orderedJoins(),
+                                    lastJoin = aSQLJoinStatementsOrderedJoins && aSQLJoinStatementsOrderedJoins[aSQLJoinStatementsOrderedJoins.length-1],
+                                    firstJoin = aSQLJoinStatementsOrderedJoins && aSQLJoinStatementsOrderedJoins[0],
+                                    lastJoinRightDataSet = lastJoin.rightDataSet,
+                                    lastJoinRightDataSetAlias = lastJoin.rightDataSetAlias,
+                                    lastJoinRightDataSetObjecDescriptor = lastJoin.rightDataSetObjecDescriptor,
+                                    destinationColumnNames,
+                                    firstJoinLeftDataSet,
+                                    firstJoinLeftDataSetAlias,
+                                    firstJoinLeftDataSetObjecDescriptor;
+
+                                /*
+                                    We're hijacking the main query if there's only one readExpressions,
+                                    so we're overriding the variables that were set for the original query.
+                                */
+                                if(lastJoinRightDataSetObjecDescriptor && readExpressions.length === 1) {
+                                    /*
+                                        part of inverting the statement
+                                    */
+                                    tableName = this.tableForObjectDescriptor(lastJoinRightDataSetObjecDescriptor);
+                                    firstJoinLeftDataSet = firstJoin.leftDataSet;
+                                    firstJoin.leftDataSet = tableName;
+
+                                    firstJoinLeftDataSetObjecDescriptor = firstJoin.leftDataSetObjecDescriptor;
+                                    firstJoin.leftDataSetObjecDescriptor = lastJoinRightDataSetObjecDescriptor;
+
+                                    firstJoinLeftDataSetAlias = firstJoin.leftDataSetAlias;
+                                    firstJoin.leftDataSetAlias = lastJoinRightDataSetAlias;
+
+                                    lastJoin.rightDataSet = firstJoinLeftDataSet;
+                                    lastJoin.rightDataSetObjecDescriptor  = firstJoinLeftDataSetObjecDescriptor;
+                                    lastJoin.rightDataSetAlias = firstJoinLeftDataSetAlias;
+
+                                    schemaName = lastJoin.rightDataSetSchema || schemaName;
+
+                                    rawCriteria = new Criteria().initWithExpression(aRawExpression);
+
+                                    rawExpressionJoinStatements = aSQLJoinStatements;
+
+                                    destinationColumnNames = this.columnNamesForObjectDescriptor(lastJoinRightDataSetObjecDescriptor);
+
+                                    escapedRawReadExpressions = destinationColumnNames.map(columnName => this.qualifiedNameForColumnInTable(columnName, tableName));
+
+                                    useDefaultExpressions = true;
+
+
+
+                                    /*
+                                        Version with sub-query:
+                                    */
+                                    let iDerivedReadOperation = this._derivedReadOperationForReadOperation(readOperation, lastJoinRightDataSetObjecDescriptor, null);
+                                    iDerivedReadOperation.referrerId = readOperation.id;
+                                    (readOperations || (readOperations = [])).push(iDerivedReadOperation);
+
+                                    //We hijack the rawDataOperation variable that was passed on to us, so it won't have sql on it.
+                                    rawDataOperation = Object.clone(rawDataOperation);
+
+                                    /*
+                                        This is dirty and will need to be re-factored, but here that will allow us to use the work done here until we actually do it while processing a regular iReadOperation, which would likely mean having inversed the expression.
+
+                                        In the mean time, will set the ready-to-use rawDataOperation on the iReadOperation
+                                    */
+                                    iDerivedReadOperation.rawDataOperation = rawDataOperation;
+
+                                }
+
+                            }
+                        }
+
+                    }
+
+                } else {
+                    //console.log("B - "+objectDescriptor+" - "+ iExpression);
+                    var iTargetPath, anEscapedExpression;
+                    /*
+                        A readExpression can map to several raw rules, like a polymorphic relationship with one
+                        foreign key column per possible destination type. Each rule gets its own destination,
+                        computed from the readExpression's, and its own criteria; derived read operations are
+                        grouped by destination so there's one query per destination table.
+                    */
+                    const iExpressionValueDescriptorReference = iValueDescriptorReference,
+                        iDerivedReadOperationsByTarget = new Map(),
+                        /*
+                            The main query can only select FROM one table, and is only retargeted ("hijacked") when
+                            the readOperation is for one object and has one readExpression. Otherwise no rule hijacks:
+                            each rule qualifies a derived read operation, and the main query keeps its own criteria.
+                            With several rules, only the rule whose foreign key is set in the snapshot can hijack;
+                            without that, none does, and each destination gets a derived read operation instead.
+                        */
+                        iHijackingRawDataMappingRule = (readExpressionsCount !== 1 || !isReadOperationForSingleObject)
+                            ? undefined
+                            : (iRawDataMappingRules.size === 1)
+                                ? iRawDataMappingRules.values().next().value
+                                : this._rawDataMappingRuleWithValueInSnapshot(iRawDataMappingRules, this._snapshotForReadOperation(readOperation, iPrimaryKey));
+
+                    while((iRawDataMappingRule = iRawDataMappingRulesIterator.next().value)) {
+                        iReadOperationCriteria = null;
+
+                        //if(iIsInlineReadExpression) {
+                        //We want foreign keys as well regardless so client can at least re-issue a query
+                        iTargetPath = iRawDataMappingRule.targetPath;
+
+                        iRawDataMappingRuleConverter = iRawDataMappingRule.reverter;
+                        // iRawDataMappingRuleConverterForeignDescriptorMappings = iRawDataMappingRuleConverter && iRawDataMappingRuleConverter.foreignDescriptorMappings;
+                        iRawDataMappingRuleConverterForeignDescriptorMapping = iRawDataMappingRuleConverter && iRawDataMappingRuleConverter.foreignDescriptorMatchingRawProperty && iRawDataMappingRuleConverter.foreignDescriptorMatchingRawProperty(iTargetPath);
+
+                        if(columnNames.has(iTargetPath)) {
+                            //anEscapedExpression = this.mapRawReadExpressionToSelectExpression(iTargetPath, iRawDataMappingRule.propertyDescriptor, mapping, operationLocales, tableName);
+                            anEscapedExpression = this.mapPropertyDescriptorRawReadExpressionToSelectExpression(iPropertyDescriptor,iTargetPath, iMapping, operationLocales, tableName);
+
+
+
+
+                            // rawReadExpressions.add(anEscapedExpression);
+                            escapedRawReadExpressions.add(`${anEscapedExpression}`);
+                        }
+                        // rawReadExpressions.add(iRawDataMappingRule.targetPath);
+                        //}
+                        /*
+                            for now, we're only going to support getting relationships of one object.
+
+                            In the future we'll need to add a second phase following a general fetch, where we'll have to parse the json results and do for each rawData what we're doing here, trying to be smart about grouping the fetch of the same readExpression for different instances with an in/or, as long as we can tell them apart when we get them back.
+                        */
+                        if(!useDefaultExpressions && !iIsInlineReadExpression && criteria) {
+                            /*
+                                If we have a value descriptor with a schema that's not embedded, then we're going to create a new read operation to fetch it, so we keep it in readExpressions for further processing, otherwise it's an internal property and we remove it.
+                            */
+
+                            //We need to buil the criteria for the readOperation on iValueDescriptorReference / iValueSchemaDescriptor
+
+                                                            /*
+                                We start with readOperation criteria being
+
+                                _expression:'id == $id'
+                                _parameters:{id: 'cb3383a0-6bb5-45bb-9ed9-437d6a8c4dfa'}
+
+                                We need to create a criteria tha goes back from iValueDescriptorReference to objectDescriptor.
+
+                                The mapping expression and eventual converters contains the property involved:
+
+                                for example, Service has:
+                                "variants": {
+                                    "<->": "variantIds",
+                                    "converter": {"@": "variantsConverter"},
+                                    "debug":true
+                                },
+
+                                and variantsConverter has:
+                                    "convertExpression": "$.has(id)"
+                            */
+                            /*
+                                Simplified first pass to support key == value
+
+
+                                !!!!!WARNING:
+                                - this was only tested when readExpressions are specified, not when we use the defaults.
+
+                                - The code seems wrong for to-many:
+
+                                    iReadOperationCriteriaExpression = `${iInversePropertyDescriptor.name}.filter{${criteria.expression}}`;
+                                    It doesn't find what it should.
+
+                                - There's another problem, apparently only for the cases where the destination of a relationship is the same as the source, or if more than one readExpression is used at a time, the results of both readOperations get combined on the client side, with one or more readUpdate followed by a readCompleted.
+                            */
+                            criteriaSyntax = criteria.syntax;
+                            if(criteriaSyntax.type === "equals") {
+
+                                //This rule's destination: its foreign descriptor mapping's type, otherwise the readExpression's
+                                iValueDescriptorReference = iRawDataMappingRuleConverterForeignDescriptorMapping
+                                    ? iRawDataMappingRuleConverterForeignDescriptorMapping.type
+                                    : iExpressionValueDescriptorReference;
+                                iValueDescriptorReferenceMapping = iValueDescriptorReference && this.mappingForType(iValueDescriptorReference);
+
+                                //Special case easier to handle, when we fulfill readExpression for 1 object only:
+                                if(isReadOperationForSingleObject) {
+
+                                    if(readExpressionsCount === 1 && iRawDataMappingRule === iHijackingRawDataMappingRule) {
+                                        //We can re-use the current operation to do what we want
+                                        //iReadOperation = readOperation;
+                                        // iReadOperation.target = iValueDescriptorReference;
+                                        // iReadOperation.data = {};
+
+                                        rawDataOperation.target = iValueDescriptorReference;
+
+                                        let iValueDescriptorReferenceTableName = this.tableForObjectDescriptor(iValueDescriptorReference);
+                                        rawDataOperation.objectDescriptor = iValueDescriptorReference;
+                                        rawDataOperation.tableName = iValueDescriptorReferenceTableName;
+                                        let targetMapping = this.mappingForType(iValueDescriptorReference);
+                                        rawDataOperation.mapping = targetMapping;
+
+
+                                        //Set what to fetch to be all columns of the table hosting objects at the end of the relationship
+                                        let iValueDescriptorReferenceColumnNames = this.columnNamesForObjectDescriptor(iValueDescriptorReference);
+                                        //let escapedRawReadExpressions = iValueDescriptorReferenceColumnNames.map(columnName => this.qualifiedNameForColumnInTable(columnName, iValueDescriptorReferenceTableName));
+                                        let targetRawDataMappingRules;
+
+                                        //We need to add rawDataMappingRules of all descendants
+                                        if(this.isObjectDescriptorStoreShared(rawDataOperation.objectDescriptor)/* && iTargetPath !== "hostDeviceConnections"*/) {
+                                            //console.warn("?????????????? "+rawDataOperation.objectDescriptor.name + " ObjectDescriptor Store Shared - "+iTargetPath);
+                                            targetRawDataMappingRules = rawDataOperation.mapping.rawDataMappingRulesIncludingStoredDescendants
+                                        } else {
+                                            //console.warn("?????????????? "+rawDataOperation.objectDescriptor.name + " ObjectDescriptor Store NOT Shared - "+iTargetPath);
+
+                                            targetRawDataMappingRules = rawDataOperation.mapping.rawDataMappingRules
+                                        }
+
+                                        escapedRawReadExpressions = [];
+
+                                        //Adds the primaryKeys to the columns fetched
+                                        if(rawDataPrimaryKeys) {
+                                            rawDataPrimaryKeys.forEach(item => escapedRawReadExpressions.add(this.qualifiedNameForColumnInTable(item,iValueDescriptorReferenceTableName)));
+                                        } else if(primaryKeyPropertyDescriptors) {
+                                            primaryKeyPropertyDescriptors.forEach(item => escapedRawReadExpressions.add(this.qualifiedNameForColumnInTable(item.name, iValueDescriptorReferenceTableName)));
+                                        }
+
+                                        for(let iColumnName in targetRawDataMappingRules) {
+                                            let iRule = targetRawDataMappingRules[iColumnName];
+                                            if(!iRule.propertyDescriptor) {
+                                                console.warn(`No property descriptor found for ${rawDataOperation.objectDescriptor.name}'s property "${iRule.sourcePath}"`);
+                                            } else {
+                                                escapedRawReadExpressions.push(
+                                                    this.mapPropertyDescriptorRawReadExpressionToSelectExpression(iRule.propertyDescriptor,iRule.targetPath, targetMapping, operationLocales, iValueDescriptorReferenceTableName)
+                                                )
+                                            }
+                                        }
+                                        
+                                        rawDataOperation.columnNames = escapedRawReadExpressions;
+                                        //We're not returning anything from the original objectDescriptor.
+                                        //REVIEW - needs to be better structured when we can make it more general
+                                        rawReadExpressions = null;
+
+
+                                        // iReadOperation = new DataOperation();
+                                        // iReadOperation.clientId = readOperation.clientId;
+                                        // iReadOperation.referrer = readOperation;
+                                        // iReadOperation.type = DataOperation.Type.ReadOperation;
+                                        // iReadOperation.target = iValueDescriptorReference;
+                                        // iReadOperation.data = {};
+                                        // (readOperations || (readOperations = [])).push(iReadOperation);
+    
+                                        //                                         //We're not returning anything from the original objectDescriptor.
+                                        // //REVIEW - needs to be better structured when we can make it more general
+                                        // rawReadExpressions= null;
+
+                                    } 
+                                    
+                                    // else {
+                                    //     iReadOperation = new DataOperation();
+                                    //     iReadOperation.clientId = readOperation.clientId;
+                                    //     iReadOperation.referrer = readOperation;
+                                    //     iReadOperation.type = DataOperation.Type.ReadOperation;
+                                    //     iReadOperation.target = iValueDescriptorReference;
+                                    //     iReadOperation.data = {};
+                                        
+                                    //     if(!iRawDataMappingRule.reverter.convertCriteriaForValue) {
+
+                                    //     } else {
+
+                                    //     }
+                                    //     iReadOperationCriteria = iRawDataMappingRuleConverter.convertCriteriaForValue(criteria.parameters.id);
+                                    //     (readOperations || (readOperations = [])).push(iReadOperation);
+                                    // }
+
+                                    /*
+                                        1/16/2025 : shortcut to test new logic in a specific case without impacting others for now
+                                    */
+                                    let snapshot = this._snapshotForReadOperation(readOperation, iPrimaryKey);
+                                    // if(readOperation.hints?.snapshot) {
+                                    if(snapshot) {
+                                    // if(snapshot && iExpression !== "preferredFutureJobs") {
+
+                                        //Special case for handling a single toOne with a null foreignKey: we can return null right away without bothering making a fetch
+                                        // that would find nothing!
+                                        if(criteria.name === 'rawDataPrimaryKeyCriteria' && readOperation.data.readExpressions.length === 1 && iPropertyDescriptor.name === readOperation.data.readExpressions[0] && iPropertyDescriptor.cardinality === 1 && snapshot[iTargetPath] === null) {
+                                        // if(criteria.name === 'rawDataPrimaryKeyCriteria' && readOperation.data.readExpressions.length === 1 && iPropertyDescriptor.name === readOperation.data.readExpressions[0] && iPropertyDescriptor.cardinality === 1 && readOperation.hints?.snapshot[iTargetPath] === null) {
+                                            /*
+                                                With several rules (one foreign key per destination type), the other rules' foreign keys
+                                                are null by design: only skip this rule, unless none of them has a value.
+                                            */
+                                            if(iRawDataMappingRules.size === 1 || !iHijackingRawDataMappingRule) {
+                                                return null;
+                                            }
+                                            continue;
+                                        }
+
+                                        /* Thus is a use-case where there is no known inverse relationship */ 
+                                        if(iRawDataMappingRule !== iHijackingRawDataMappingRule) {
+                                            /*
+                                                With several rules, only the hijacking rule (see iHijackingRawDataMappingRule) sets the
+                                                main query's criteria. The others qualify their own derived read operation.
+                                            */
+                                            if(iRawDataMappingRule.reverter.convertCriteriaForValue) {
+                                                let mappingScope = iMapping._scope.nest(readOperation);
+                                                mappingScope = mappingScope.nest(snapshot);
+
+                                                iReadOperationCriteria = iRawDataMappingRule.reverter.convertCriteriaForValue(iObjectRule.expression(mappingScope));
+                                            } else {
+                                                console.warn(`Can't build a criteria for ${objectDescriptor.name}'s readExpression '${iExpression}' raw property '${iTargetPath}': its converter has no convertCriteriaForValue()`);
+                                            }
+                                        }
+                                        else if(!iRawDataMappingRule.reverter.convertCriteriaForValue) {
+                                            /*
+                                                #FIXME
+                                                UserIdentity fetching timezone bug, this ends up generating:
+
+                                                
+                                                This block doesn't use the snapshot value that is there, but it should, 
+                                                which is most likely part of the bug in mapCriteriaToRawCriteria(), building the wrong SQL
+
+                                                Otherwise, since we have the id of the UserIdenity that wants its timeZone, we should output something like
+                                                SELECT DISTINCT (SELECT to_jsonb(_) FROM (SELECT "TimeZone"."id","TimeZone"."identifier") as _) 
+                                                FROM "fordpath_v1"."TimeZone"
+                                                JOIN "fordpath_v1"."UserIdentity" ON "UserIdentity".zoneinfo = "TimeZone"."id" 
+                                                WHERE ("UserIdentity"."id" = '1ea439e5-92ff-47cb-a23f-d4a5c9cc41fd')
+
+                                                Where we join on the known mapping and add the comparison to the source id.
+                                                It's not as efficient as having the snapshot value, but it will work.
+                                            */
+                                            rawCriteria = this.mapCriteriaToRawCriteria(criteria, iMapping, operationLocales, (rawExpressionJoinStatements || (rawExpressionJoinStatements = new SQLJoinStatements())));
+                                            rawDataOperation.criteria = rawCriteria;
+                                            rawDataOperation.mapping = iMapping;
+                                        } else {
+                                            //Use the rule.
+                                            let mappingScope = iMapping._scope.nest(readOperation);
+                                            mappingScope = mappingScope.nest(snapshot);
+                
+                                            rawDataOperation.criteria = iRawDataMappingRule.reverter.convertCriteriaForValue(iObjectRule.expression(mappingScope));
+                                        }
+            
+        
+                                    }
+                                    else if (criteria.name === 'rawDataPrimaryKeyCriteria' && readExpressions.length === 1) {
+                                        if(iRawDataMappingRule === iHijackingRawDataMappingRule) {
+                                            rawDataOperation.criteria = iRawDataMappingRuleConverter.convertCriteriaForValue(criteria.parameters.id)
+                                        } else {
+                                            //Not retargeting the main query: this rule qualifies its own derived read operation
+                                            iReadOperationCriteria = iRawDataMappingRuleConverter.convertCriteriaForValue(criteria.parameters.id);
+                                        }
+                                    } else if (criteria.name !== 'rawDataPrimaryKeyCriteria') {
+                                        /*
+                                            we find our primaryKey on the other side, we can just use the converter since we have the primary key value:
+                                        */
+                                            iInversePropertyDescriptor = iValueDescriptorReference && iValueDescriptorReference.propertyDescriptorForName(iPropertyDescriptor.inversePropertyName);
+                                        iInversePropertyObjectRule = iValueDescriptorReferenceMapping && iValueDescriptorReferenceMapping.objectMappingRuleForPropertyName(iPropertyDescriptor.inversePropertyName);
+                                        iInversePropertyObjectRuleConverter = iInversePropertyObjectRule && iInversePropertyObjectRule.converter;
+    
+                                        if(iInversePropertyDescriptor) {
+    
+                                            //This asssumes a single-field primary/foreign key matching and should be made more robust using iInversePropertyObjectRule syntax
+                                            if(iInversePropertyDescriptor.cardinality === 1) {
+                                                iReadOperationCriteriaExpression = `${iInversePropertyDescriptor.name}.${criteria.expression}`;
+    
+                                            } else {
+                                                iReadOperationCriteriaExpression = `${iInversePropertyDescriptor.name}.filter{${criteria.expression}}`;
+                                            }
+                                            iReadOperationCriteria = new Criteria().initWithExpression(iReadOperationCriteriaExpression, criteria.parameters);
+                                            // iReadOperationCriteria = iInversePropertyObjectRuleConverter.convertCriteriaForValue(criteria.parameters.id);
+                                        }
+                                        else {
+                                            //console.error("Can't fulfill fetching read expression '"+iExpression+"'. No inverse property descriptor was found for '"+objectDescriptor.name+"', '"+iExpression+"' with inversePropertyName '"+iPropertyDescriptor.inversePropertyName+"'");
+                                        }
+                                    }
+
+                          
+
+                                } else {
+                                    /*
+                                        More general case where we need to combine the criteria with rebasing the criteria.
+
+                                    */
+                                    iInversePropertyDescriptor = iValueDescriptorReference && iValueDescriptorReference.propertyDescriptorForName(iPropertyDescriptor.inversePropertyName);
+
+                                    if(iInversePropertyDescriptor) {
+                                        var iReadOperationCriteriaExpression;
+                                        if(iInversePropertyDescriptor.cardinality === 1) {
+                                            iReadOperationCriteriaExpression = `${iInversePropertyDescriptor.name}.${criteria.expression}`;
+
+                                        } else {
+                                            iReadOperationCriteriaExpression = `${iInversePropertyDescriptor.name}.filter{${criteria.expression}}`;
+                                        }
+
+                                        /*
+                                            Un-comment the next line to finish testing and immplementing. The filter block needs work to properly create the right joins primarily.
+                                        */
+
+                                        // iReadOperationCriteria = new Criteria().initWithExpression(iReadOperationCriteriaExpression, criteria.parameters);
+                                    }
+                                    else {
+                                        //console.error("Can't fulfill fetching read expression '"+iExpression+"'. No inverse property descriptor was found for '"+objectDescriptor.name+"', '"+iExpression+"' with inversePropertyName '"+iPropertyDescriptor.inversePropertyName+"'");
+                                    }
+
+                                }
+
+
+                                /*
+                                    One derived read operation per destination, with this rule's criteria. A rule without a
+                                    criteria creates none, rather than a read operation fetching the whole destination table.
+                                    Rules leading to the same destination are combined with an or.
+                                */
+                                if(iReadOperationCriteria) {
+                                    let iDerivedReadOperation = iDerivedReadOperationsByTarget.get(iValueDescriptorReference);
+
+                                    if(!iDerivedReadOperation) {
+                                        iDerivedReadOperation = this._derivedReadOperationForReadOperation(readOperation, iValueDescriptorReference, iReadOperationCriteria);
+                                        iDerivedReadOperationsByTarget.set(iValueDescriptorReference, iDerivedReadOperation);
+                                        (readOperations || (readOperations = [])).push(iDerivedReadOperation);
+                                    } else if(iDerivedReadOperation.criteria.expression !== iReadOperationCriteria.expression || iDerivedReadOperation.criteria.parameters !== iReadOperationCriteria.parameters) {
+                                        iDerivedReadOperation.criteria = Criteria.or([iDerivedReadOperation.criteria, iReadOperationCriteria]);
+                                    }
+                                }
+
+
+                            } else {
+                                //console.log("No implementation yet for external read expressions with a non equal criteria");
+                            }
+                        //    iReadOperationCriteria = iObjectRuleConverter.convertCriteriaForValue(criteria.parameters.id);
+
+                            /*
+                            iInversePropertyDescriptor = iValueDescriptorReference.propertyDescriptorForName(iPropertyDescriptor.inversePropertyName);
+
+                            if(iInversePropertyDescriptor) {
+                                //Let's try to
+
+                            } else {
+
+                                // TODO: If it's missing, we can proabably create it with the mapping info we have on eiher side.
+                                // remove the else and test first and once created proceed;
+
+                                console.error("Can't fulfill fetching read expression '"+iExpression+"'. No inverse property descriptor was found for '"+objectDescriptor.name+"', '"+iExpression+"' with inversePropertyName '"+iPropertyDescriptor.inversePropertyName+"'");
+                                iReadOperation = null;
+                            }
+                            */
+                        }
+                    }
+                }
+
+                /*
+                    Derived read operations are created complete where they're needed, with their
+                    target, criteria, readOperation's locales, and registered for dispatch,
+                    by _derivedReadOperationForReadOperation(), so nothing carries over to the next readExpression.
+                */
+                // if(iReadOperationCriteria && iPropertyDescriptor.isLocalizable) {
+                //     iReadOperationCriteria = userLocaleCriteria.and(iReadOperationCriteria);
+                // }
+            }
+
+            state.rawDataOperation = rawDataOperation;
+            state.rawReadExpressions = rawReadExpressions;
+            state.readOperations = readOperations;
+            state.schemaName = schemaName;
+            state.tableName = tableName;
+            state.escapedRawReadExpressions = escapedRawReadExpressions;
+            state.useDefaultExpressions = useDefaultExpressions;
+            state.rawCriteria = rawCriteria;
+            state.rawExpressionJoinStatements = rawExpressionJoinStatements;
+
+            return state;
+        }
+    },
+
+    /**
+     * Creates a read operation derived from readOperation to fetch, in its own query,
+     * the objects of a relationship readExpression stored in target's table.
+     *
+     * @param {DataOperation} readOperation - the read operation it's derived from
+     * @param {ObjectDescriptor} target - the relationship's destination
+     * @param {Criteria} criteria - qualifies the target objects to fetch
+     * @returns {DataOperation}
+     */
+    _derivedReadOperationForReadOperation: {
+        value: function (readOperation, target, criteria) {
+            const derivedReadOperation = new DataOperation();
+
+            derivedReadOperation.clientId = readOperation.clientId;
+            derivedReadOperation.referrer = readOperation;
+            derivedReadOperation.type = DataOperation.Type.ReadOperation;
+            derivedReadOperation.target = target;
+            derivedReadOperation.data = {};
+            if(criteria) {
+                derivedReadOperation.criteria = criteria;
+            }
+            /*
+                Always carry readOperation's locales: what needs them are target's localizable properties,
+                like Job.description, selected for the locale with COALESCE(... #>> '{language,region}', ...),
+                not the relationship itself, which usually isn't localizable.
+            */
+            if(readOperation.locales) {
+                derivedReadOperation.locales = readOperation.locales;
+            }
+
+            /*
+                Ensure RawDataServices responsible for handling the event
+                are registered on the ObjectDescriptor's composedPath:
+                a ReadOperation sent to the worker can result in ReadOperations
+                for multiple types via readExpressions.
+            */
+            ObjectDescriptor.prepareToDispatchDataOperation(target);
+
+            return derivedReadOperation;
+        }
+    },
+
+    /**
+     * The raw data snapshot sent as a hint with readOperation, if any: the snapshot for
+     * primaryKey in hints.snapshots when readExpressions are nested by primary key,
+     * otherwise hints.snapshot.
+     *
+     * @param {DataOperation} readOperation
+     * @param {string} [primaryKey]
+     * @returns {Object|undefined}
+     */
+    _snapshotForReadOperation: {
+        value: function (readOperation, primaryKey) {
+            const hints = readOperation.hints;
+            let snapshot;
+
+            if(hints?.snapshots && primaryKey !== undefined) {
+                snapshot = hints.snapshots[primaryKey];
+            }
+            return snapshot || hints?.snapshot;
+        }
+    },
+
+    /**
+     * Among the raw data mapping rules of a readExpression, the one whose raw property has a
+     * value in snapshot: for a polymorphic relationship with one foreign key column per possible
+     * destination type, the destination actually used.
+     *
+     * @param {Set} rawDataMappingRules
+     * @param {Object} [snapshot]
+     * @returns {MappingRule|undefined} undefined without a snapshot, or if no rule, or more than one, has a value
+     */
+    _rawDataMappingRuleWithValueInSnapshot: {
+        value: function (rawDataMappingRules, snapshot) {
+            let ruleWithValue;
+
+            if(!snapshot) {
+                return undefined;
+            }
+            for(const rule of rawDataMappingRules) {
+                const value = snapshot[rule.targetPath];
+
+                if(value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0)) {
+                    if(ruleWithValue) {
+                        //Ambiguous: more than one destination
+                        return undefined;
+                    }
+                    ruleWithValue = rule;
+                }
+            }
+            return ruleWithValue;
+        }
+    },
+
     /*
 
         Notes about dealing with advanced readExpressions
@@ -2406,7 +2696,7 @@ PostgreSQLService.addClassProperties({
 
         So we need a mapObjectDescriptorRawDataReadExpressionToReadOperation
 
-
+ 
     */
 
     handleReadOperation: {
@@ -2597,6 +2887,10 @@ PostgreSQLService.addClassProperties({
 
             readOperationsCount = readOperations?.length || 1//rawDataOperation should be always there, so we have readOperationsCount === 1;
 
+            if (readOperations?.length && readOperations[0] !== readOperation) {
+                readOperationsCount = readOperations?.length + 1;
+            }
+
             // if(readOperation.target.name === "ServiceEngagement") {
             //     if(readOperation.criteria && readOperation.criteria.expression) {
             //         console.log("------------------> readOperation.criteria.expression:",readOperation.criteria.expression);
@@ -2610,6 +2904,7 @@ PostgreSQLService.addClassProperties({
 
                 console.log("performReadOperation: ", readOperation);
                 console.log("asRawOperation: ", rawDataOperation.sql);
+                readOperation;
 
 
                 if(rawDataOperation.sql) {
@@ -2634,31 +2929,53 @@ PostgreSQLService.addClassProperties({
             //return 
             firstPromise.then(function(firstReadUpdateOperation) {
                 readOperationExecutedCount = firstReadUpdateOperation.readOperationExecutedCount;
+                readOperation;
 
                 if(readOperationsCount > 1) {
-
-                    for(i=0, countI = readOperationsCount;(i<countI); i++) {
+                    let innerReadOperationsCount = readOperations.length;
+                    for(i=0, countI = innerReadOperationsCount;(i<countI); i++) {
                         iReadOperation = readOperations[i];
 
-                        if(iReadOperation.target !== readOperation.target) {
-                            console.log("A");
-                        }
+                        let nextPromise = self.performReadOperation(iReadOperation);
 
-                        self.performReadOperation(iReadOperation)
-                        .then(function(responseOperation) {
+                        nextPromise.then(function(responseOperation) {
                             var isNotLast;
 
+                            readOperation;
+
                             readOperationExecutedCount++;
-                            isNotLast = (readOperationsCount - readOperationExecutedCount +1) > 0;
+                            isNotLast = (innerReadOperationsCount - readOperationExecutedCount +1) > 0;
 
                             if (isNotLast) {
                                 responseOperation.type = DataOperation.Type.ReadUpdateOperation;
                             } else {
                                 responseOperation.type = DataOperation.Type.ReadCompletedOperation;
                             }
+                            /*
+                                The response's referrer is readOperation (see relevantOperationForResponse()), but it only carries
+                                the result of one of its relationship readExpressions: flag it so listeners, like a
+                                SynchronizationDataService, don't take an empty one to mean readOperation found nothing.
+                            */
+                            responseOperation.isDerivedReadOperationResponse = true;
                             responseOperation.target.dispatchEvent(responseOperation);
 
                         });
+
+                        // self.performReadOperation(iReadOperation)
+                        // .then(function(responseOperation) {
+                        //     var isNotLast;
+
+                        //     readOperationExecutedCount++;
+                        //     isNotLast = (innerReadOperationsCount - readOperationExecutedCount +1) > 0;
+
+                        //     if (isNotLast) {
+                        //         responseOperation.type = DataOperation.Type.ReadUpdateOperation;
+                        //     } else {
+                        //         responseOperation.type = DataOperation.Type.ReadCompletedOperation;
+                        //     }
+                        //     responseOperation.target.dispatchEvent(responseOperation);
+
+                        // });
 
                     }
 
@@ -2692,6 +3009,8 @@ PostgreSQLService.addClassProperties({
                         readOperationCompletionPromiseResolve?.(firstReadUpdateOperation);
                     });
                     
+                } else {
+                    readOperationCompletionPromiseResolve?.(firstReadUpdateOperation)
                 }
                 return firstReadUpdateOperation;
             }, function(error) {
